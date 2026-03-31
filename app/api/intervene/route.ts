@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
+import { ratelimit } from "@/lib/ratelimit";
 
 const SYSTEM_PROMPT = `You are a compassionate behavioral coach. Given a detected behavioral loop and a recent event, generate a short, direct intervention.
 
@@ -23,6 +24,11 @@ Respond with JSON:
 }`;
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
+  const { success } = await ratelimit.limit(ip);
+  if (!success) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
   const { loop, event, history } = await req.json();
 
   const apiKey = process.env.OPENAI_API_KEY;
