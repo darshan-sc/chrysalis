@@ -10,10 +10,12 @@ export default function InterventionScreen({ intervention, loop, onDone }: Props
   const [loading, setLoading] = useState(false);
   const rewireScore = Math.round((loop.metrics?.interruptionRate ?? 0) * 100);
   const [showCue, setShowCue] = useState(true);
+  const [cueVisible, setCueVisible] = useState(true);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShowCue(false), 1000);
-    return () => clearTimeout(timer);
+    const t1 = setTimeout(() => setCueVisible(false), 1300);
+    const t2 = setTimeout(() => setShowCue(false),    1800);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
   }, []);
 
   async function handleAct() {
@@ -39,7 +41,10 @@ export default function InterventionScreen({ intervention, loop, onDone }: Props
 
   if (showCue) {
     return (
-      <div className="w-full max-w-xl animate-fade-in relative z-10 px-5 sm:px-6 flex items-center justify-center h-[300px]">
+      <div
+        className="w-full max-w-xl animate-fade-in relative z-10 px-5 sm:px-6 flex items-center justify-center h-[300px]"
+        style={{ opacity: cueVisible ? 1 : 0, transition: "opacity 0.5s ease" }}
+      >
         <p className="text-[var(--text-3)] text-center text-[0.85rem]">
           notice where you feel it.
         </p>

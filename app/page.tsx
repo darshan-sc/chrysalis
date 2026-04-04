@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import InputScreen from "@/components/InputScreen";
 import ConfirmationScreen from "@/components/ConfirmationScreen";
 import InterventionScreen from "@/components/InterventionScreen";
 import CheckInScreen from "@/components/CheckInScreen";
 import Nav from "@/components/Nav";
-import { db, type RawEvent, type StructuredEvent, type Loop, type Intervention } from "@/lib/db";
+import { db, USER_ID, type RawEvent, type StructuredEvent, type Loop, type Intervention } from "@/lib/db";
+import { runLoopDetection, findMatchingLoop } from "@/lib/loops";
 
 type Stage =
   | { type: "input" }
@@ -34,8 +35,38 @@ function StageTransition({ children, stageKey }: { children: React.ReactNode, st
   );
 }
 
+type PrefetchResult = { type: string; content: string; loop: Loop } | null;
+
+async function prefetchIntervention(rawEvent: RawEvent, extracted: Partial<StructuredEvent>): Promise<PrefetchResult> {
+  try {
+    const loops = await runLoopDetection();
+    const match = findMatchingLoop(loops, extracted.embedding ?? []);
+    if (!match || match.frequency < 3) return null;
+
+    const others = await db.structuredEvents.where("userId").equals(USER_ID).toArray();
+    const loopEvents = others
+      .filter((e: StructuredEvent) => e.loopType && e.loopType === extracted.loopType)
+      .sort((a, b) => b.extractedAt - a.extractedAt)
+      .slice(1, 3);
+    const rawEventIds = loopEvents.map(e => e.rawEventId);
+    const rawEvents = (await db.rawEvents.bulkGet(rawEventIds)).filter(x => !!x);
+    const historyText = rawEvents.map(r => r!.rawText).join("\n---\n");
+
+    const res = await fetch("/api/intervene", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ loop: match, event: rawEvent, history: historyText }),
+    });
+    if (!res.ok) return null;
+    const { type, content } = await res.json();
+    return { type, content, loop: match };
+  } catch {
+    return null;
+  }
+}
+
 export default function Home() {
   const [stage, setStage] = useState<Stage>({ type: "input" });
+  const interventionPromiseRef = useRef<Promise<PrefetchResult>>(Promise.resolve(null));
 
   useEffect(() => {
     async function checkIn() {
@@ -49,6 +80,7 @@ export default function Home() {
   }, []);
 
   function handleExtracted(rawEvent: RawEvent, extracted: Partial<StructuredEvent>) {
+    interventionPromiseRef.current = prefetchIntervention(rawEvent, extracted);
     setStage({ type: "confirming", rawEvent, extracted });
   }
 
@@ -96,6 +128,7 @@ export default function Home() {
             <ConfirmationScreen
               rawEvent={stage.rawEvent}
               extracted={stage.extracted}
+              interventionPromise={interventionPromiseRef.current}
               onIntervention={handleIntervention}
               onDone={(msg) => handleDone(msg)}
             />
@@ -164,19 +197,25 @@ function ValuesAnchorScreen({ loop, onDone }: { loop: Loop, onDone: () => void }
 
 function GroundingPause({ onDone, skippable }: { onDone: () => void; skippable: boolean }) {
   const [phase, setPhase] = useState<"breathe" | "hold" | "ready">("breathe");
+  const [textVisible, setTextVisible] = useState(true);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase("hold"),  900);
-    const t2 = setTimeout(() => setPhase("ready"), 1800);
-    const t3 = setTimeout(() => onDone(),          2600);
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    const timers = [
+      setTimeout(() => setTextVisible(false),                    1200),
+      setTimeout(() => { setPhase("hold");  setTextVisible(true); }, 1450),
+      setTimeout(() => setTextVisible(false),                    2650),
+      setTimeout(() => { setPhase("ready"); setTextVisible(true); }, 2900),
+      setTimeout(() => onDone(),                                 4000),
+    ];
+    return () => timers.forEach(clearTimeout);
   }, [onDone]);
 
   return (
     <div className="animate-fade-in" style={{ textAlign: "center", maxWidth: 320 }}>
-      {/* Breathing circle */}
+      {/* Breathing circle — pulse ring is a separate element so stopping it doesn't snap the container */}
       <div style={{ marginBottom: "32px", display: "flex", justifyContent: "center" }}>
         <div style={{
+          position: "relative",
           width: 52,
           height: 52,
           borderRadius: "50%",
@@ -184,18 +223,25 @@ function GroundingPause({ onDone, skippable }: { onDone: () => void; skippable: 
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          animation: phase === "breathe"
-            ? "pulse-ring-2 1.8s ease-in-out infinite"
-            : "none",
-          transition: "border-color 0.5s",
+          transition: "border-color 0.8s ease",
           borderColor: phase === "ready" ? "var(--accent-dim)" : "var(--border-2)",
         }}>
+          {/* Pulse ring fades out rather than snapping off */}
+          <div style={{
+            position: "absolute",
+            inset: -6,
+            borderRadius: "50%",
+            border: "1px solid var(--border-2)",
+            animation: "pulse-ring-2 1.8s ease-in-out infinite",
+            opacity: phase === "breathe" ? 1 : 0,
+            transition: "opacity 0.6s ease",
+          }} />
           <div style={{
             width: phase === "ready" ? 16 : 8,
             height: phase === "ready" ? 16 : 8,
             borderRadius: "50%",
             background: phase === "ready" ? "var(--accent)" : "var(--border-2)",
-            transition: "all 0.6s cubic-bezier(0.22, 1, 0.36, 1)",
+            transition: "all 0.8s cubic-bezier(0.22, 1, 0.36, 1)",
             boxShadow: phase === "ready" ? "0 0 12px var(--accent)" : "none",
           }} />
         </div>
@@ -206,7 +252,8 @@ function GroundingPause({ onDone, skippable }: { onDone: () => void; skippable: 
         fontStyle: "italic",
         fontSize: "1.05rem",
         color: phase === "ready" ? "var(--text)" : "var(--text-2)",
-        transition: "color 0.5s",
+        transition: "opacity 0.25s ease, color 0.8s ease",
+        opacity: textVisible ? 1 : 0,
         marginBottom: "8px",
         lineHeight: 1.6,
       }}>
@@ -225,6 +272,8 @@ function GroundingPause({ onDone, skippable }: { onDone: () => void; skippable: 
             letterSpacing: "0.08em",
             background: "none",
             border: "none",
+            opacity: textVisible ? 1 : 0,
+            transition: "opacity 0.25s ease",
           }}
         >
           skip

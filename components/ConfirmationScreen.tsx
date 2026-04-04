@@ -2,13 +2,13 @@
 
 import { useState, useEffect } from "react";
 import { db, confirmStructuredEvent, saveIntervention, USER_ID } from "@/lib/db";
-import { runLoopDetection, findMatchingLoop } from "@/lib/loops";
 import type { RawEvent, StructuredEvent, Loop, Intervention } from "@/lib/db";
 
 interface ConfidenceField { value: string; confidence: number; }
 interface Props {
   rawEvent: RawEvent;
   extracted: Partial<StructuredEvent>;
+  interventionPromise: Promise<{ type: string; content: string; loop: Loop } | null>;
   onIntervention: (intervention: Intervention, loop: Loop, skippable?: boolean) => void;
   onDone: (message?: string) => void;
 }
@@ -21,7 +21,7 @@ const FIELD_CONFIG: Record<string, { label: string; color: string; bg: string }>
   rewardType: { label: "reward",   color: "var(--green)",    bg: "var(--green-muted)" },
 };
 
-export default function ConfirmationScreen({ rawEvent, extracted, onIntervention, onDone }: Props) {
+export default function ConfirmationScreen({ rawEvent, extracted, interventionPromise, onIntervention, onDone }: Props) {
   const [fields, setFields] = useState(() => buildFields(extracted));
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -52,36 +52,20 @@ export default function ConfirmationScreen({ rawEvent, extracted, onIntervention
       });
     }
     try {
-      const loops = await runLoopDetection();
-      const match = findMatchingLoop(loops, extracted.embedding ?? []);
-      if (match && match.frequency >= 3) {
-        const others = await db.structuredEvents.where("userId").equals(USER_ID).toArray();
-        const loopEvents = others
-            .filter((e: StructuredEvent) => e.loopType && e.loopType === extracted.loopType)
-            .sort((a,b) => b.extractedAt - a.extractedAt)
-            .slice(1, 3);
-        const rawEventIds = loopEvents.map(e => e.rawEventId);
-        const rawEvents = (await db.rawEvents.bulkGet(rawEventIds)).filter(x => !!x);
-        const historyText = rawEvents.map(r => r!.rawText).join("\n---\n");
-
-        const res = await fetch("/api/intervene", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ loop: match, event: rawEvent, history: historyText }),
+      const prefetched = await interventionPromise;
+      if (prefetched) {
+        const { type, content, loop } = prefetched;
+        const intervention = await saveIntervention({
+          userId: USER_ID, loopId: loop.id, createdAt: Date.now(),
+          type: type as Intervention["type"], content, dismissed: false, actedOn: false,
         });
-        if (res.ok) {
-          const { type, content } = await res.json();
-          const intervention = await saveIntervention({
-            userId: USER_ID, loopId: match.id, createdAt: Date.now(),
-            type, content, dismissed: false, actedOn: false,
-          });
-          onIntervention(intervention, match, match.frequency > 3);
-          return;
-        }
+        onIntervention(intervention, loop, loop.frequency > 3);
+        return;
       }
 
       if (extracted.loopType) {
         const others = await db.structuredEvents.where("userId").equals(USER_ID).toArray();
-        const matches = others.filter(e => e.loopType === extracted.loopType);
+        const matches = others.filter((e: StructuredEvent) => e.loopType === extracted.loopType);
         if (matches.length === 2) {
           setPatternHint(true);
           setLoading(false);
@@ -89,7 +73,7 @@ export default function ConfirmationScreen({ rawEvent, extracted, onIntervention
           return;
         }
       }
-    } catch (err) { console.error("[confirm] loop detection failed:", err); }
+    } catch (err) { console.error("[confirm] intervention failed:", err); }
     onDone("logged.");
   }
 

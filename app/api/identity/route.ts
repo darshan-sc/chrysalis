@@ -16,21 +16,20 @@ Never use exclamation marks.
 
 Respond with plain text only — no JSON, no markdown.`;
 
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
   const { success } = await ratelimit.limit(ip);
   if (!success) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
-  
+
   const { loop, totalInterruptions, recentInterruptions, weeksActive } = await req.json();
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey || apiKey === "your_openai_api_key_here") {
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === "your_openai_api_key_here") {
     return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
   }
-
-  const client = new OpenAI({ apiKey });
 
   const userMessage = `
 Loop: "${loop.name}"
@@ -44,7 +43,7 @@ Current interruption rate: ${Math.round((loop.metrics?.interruptionRate ?? 0) * 
 `.trim();
 
   const response = await client.chat.completions.create({
-    model: "gpt-4o",
+    model: "gpt-4o-mini",
     messages: [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: userMessage },
