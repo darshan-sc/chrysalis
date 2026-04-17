@@ -5,6 +5,7 @@ import InputScreen from "@/components/InputScreen";
 import ConfirmationScreen from "@/components/ConfirmationScreen";
 import InterventionScreen from "@/components/InterventionScreen";
 import CheckInScreen from "@/components/CheckInScreen";
+import BackupNudge from "@/components/BackupNudge";
 import Nav from "@/components/Nav";
 import { db, USER_ID, type RawEvent, type StructuredEvent, type Loop, type Intervention } from "@/lib/db";
 import { runLoopDetection, findMatchingLoop } from "@/lib/loops";
@@ -115,6 +116,7 @@ export default function Home() {
 
   return (
     <div className="flex flex-col min-h-dvh" style={{ background: "var(--bg)" }}>
+      <BackupNudge />
       <Nav />
       <main className="flex-1 flex flex-col items-center justify-center px-4 pb-20 overflow-hidden">
         <StageTransition stageKey={stage.type}>

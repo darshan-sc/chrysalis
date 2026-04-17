@@ -1,6 +1,7 @@
 import {
   db,
   USER_ID,
+  CURRENT_MODEL_VERSION,
   saveLoop,
   updateLoop,
   type StructuredEvent,
@@ -37,10 +38,14 @@ export async function runLoopDetection(): Promise<Loop[]> {
     .equals(USER_ID)
     .toArray();
 
-  console.log(`[loops] total events: ${events.length}`);
-  if (events.length < MIN_CLUSTER_SIZE) { console.log(`[loops] not enough events (need ${MIN_CLUSTER_SIZE})`); return []; }
+  const currentVersionEvents = events.filter(e =>
+    (e.modelVersion ?? "openai-v1") === CURRENT_MODEL_VERSION
+  );
 
-  const withEmbeddings = events.filter((e) => e.embedding?.length > 0);
+  console.log(`[loops] ${currentVersionEvents.length}/${events.length} events at current model version`);
+  if (currentVersionEvents.length < MIN_CLUSTER_SIZE) { console.log(`[loops] not enough events (need ${MIN_CLUSTER_SIZE})`); return []; }
+
+  const withEmbeddings = currentVersionEvents.filter((e) => e.embedding?.length > 0);
   console.log(`[loops] events with embeddings: ${withEmbeddings.length}`);
   if (withEmbeddings.length < MIN_CLUSTER_SIZE) { console.log(`[loops] not enough embedded events`); return []; }
 
