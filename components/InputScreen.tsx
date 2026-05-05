@@ -67,9 +67,6 @@ export default function InputScreen({ onExtracted }: Props) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { setError("Voice not supported in this browser"); return; }
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(12);
-    }
     finalTranscriptRef.current = "";
     const r = new SR();
     r.lang = "en-US"; r.interimResults = true; r.maxAlternatives = 1; r.continuous = true;
@@ -140,7 +137,6 @@ export default function InputScreen({ onExtracted }: Props) {
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholder="say anything..."
-          aria-label="log what just happened"
           rows={4}
           disabled={processing || listening}
           className="w-full bg-transparent border-none outline-none resize-none text-[var(--text)] text-[0.95rem] leading-[1.8] mb-3"
@@ -159,7 +155,6 @@ export default function InputScreen({ onExtracted }: Props) {
               onClick={listening ? stopVoice : startVoice}
               disabled={processing}
               title={listening ? "stop" : "voice input"}
-              aria-label={listening ? "stop voice input" : "start voice input"}
               className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
                 listening
                   ? "bg-[var(--accent-glow)] border-2 border-[var(--accent)] text-[var(--accent)] shadow-[0_0_15px_var(--accent-glow)]"
@@ -224,15 +219,9 @@ export default function InputScreen({ onExtracted }: Props) {
 }
 
 function QuickTapButton({ label, disabled, onTap }: { label: string; disabled: boolean; onTap: () => void }) {
-  function handleClick() {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(12);
-    }
-    onTap();
-  }
   return (
     <button
-      onClick={handleClick}
+      onClick={onTap}
       disabled={disabled}
       className={`btn-secondary ${disabled ? "opacity-40" : ""}`}
     >

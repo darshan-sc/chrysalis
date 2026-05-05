@@ -19,9 +19,6 @@ export default function InterventionScreen({ intervention, loop, onDone }: Props
   }, []);
 
   async function handleAct() {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(40);
-    }
     setLoading(true);
     await db.interventions.update(intervention.id, { actedOn: true });
     await saveReinforcementEvent({
@@ -88,16 +85,13 @@ export default function InterventionScreen({ intervention, loop, onDone }: Props
       {/* Actions */}
       <div className="animate-fade-up delay-300 flex items-center gap-6">
         <button
-          onClick={handleAct}
-          disabled={loading}
-          aria-label="mark intervention as attempted"
+          onClick={handleAct} disabled={loading}
           className="btn-primary py-2.5 px-6 text-[0.85rem]"
         >
           {loading ? "saving..." : "I tried"}
         </button>
         <button
           onClick={handleDismiss}
-          aria-label="dismiss intervention"
           className="text-[var(--text-3)] text-[0.85rem] hover:underline bg-transparent border-none"
         >
           not ready

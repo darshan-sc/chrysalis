@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateEmbedding } from "@/lib/ai";
+import OpenAI from "openai";
 import { ratelimit } from "@/lib/ratelimit";
+
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
@@ -14,11 +16,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "text required" }, { status: 400 });
   }
 
-  const result = await generateEmbedding(text);
-
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 500 });
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === "your_openai_api_key_here") {
+    return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
   }
 
-  return NextResponse.json({ embedding: result.data });
+  const response = await client.embeddings.create({
+    model: "text-embedding-3-small",
+    input: text,
+  });
+
+  return NextResponse.json({ embedding: response.data[0].embedding });
 }

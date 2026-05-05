@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructured } from "@/lib/ai";
+import OpenAI from "openai";
 import { ratelimit } from "@/lib/ratelimit";
 
 const SYSTEM_PROMPT = `You are a compassionate behavioral coach. Given a detected behavioral loop and a recent event, generate a short, direct intervention.
@@ -23,22 +23,7 @@ Respond with JSON:
   "content": string
 }`;
 
-type InterveneResult = {
-  type: "reframe" | "action_override" | "exposure_protocol" | "identity_reinforcement";
-  content: string;
-};
-
-const interveneSchema = {
-  type: "object",
-  properties: {
-    type: {
-      type: "string",
-      enum: ["reframe", "action_override", "exposure_protocol", "identity_reinforcement"],
-    },
-    content: { type: "string" },
-  },
-  required: ["type", "content"],
-};
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
@@ -47,6 +32,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
   const { loop, event, history } = await req.json();
+
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === "your_openai_api_key_here") {
+    return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
+  }
 
   const userMessage = `
 Loop: "${loop.name}"
@@ -59,16 +48,16 @@ Recent event: "${event.rawText}"
 ${history ? `Previous occurrences context (reference this, e.g., "last time this happened, you said..."): ${history}` : ""}
 `.trim();
 
-  const result = await generateStructured<InterveneResult>({
-    systemPrompt: SYSTEM_PROMPT,
-    userPrompt: userMessage,
-    responseSchema: interveneSchema,
+  const response = await client.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userMessage },
+    ],
+    response_format: { type: "json_object" },
     temperature: 0.7,
   });
 
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 500 });
-  }
-
-  return NextResponse.json(result.data);
+  const raw = response.choices[0].message.content ?? "{}";
+  return NextResponse.json(JSON.parse(raw));
 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructured } from "@/lib/ai";
+import OpenAI from "openai";
 import { ratelimit } from "@/lib/ratelimit";
 
 const SYSTEM_PROMPT = `You are writing a brief identity reflection for someone who is actively working to change a behavioral pattern.
@@ -16,17 +16,7 @@ Never use exclamation marks.
 
 Respond with plain text only — no JSON, no markdown.`;
 
-type IdentityResult = {
-  text: string;
-};
-
-const identitySchema = {
-  type: "object",
-  properties: {
-    text: { type: "string" },
-  },
-  required: ["text"],
-};
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
@@ -36,6 +26,10 @@ export async function POST(req: NextRequest) {
   }
 
   const { loop, totalInterruptions, recentInterruptions, weeksActive } = await req.json();
+
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === "your_openai_api_key_here") {
+    return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
+  }
 
   const userMessage = `
 Loop: "${loop.name}"
@@ -48,16 +42,16 @@ Weeks since first logged: ${weeksActive}
 Current interruption rate: ${Math.round((loop.metrics?.interruptionRate ?? 0) * 100)}%
 `.trim();
 
-  const result = await generateStructured<IdentityResult>({
-    systemPrompt: SYSTEM_PROMPT,
-    userPrompt: userMessage,
-    responseSchema: identitySchema,
+  const response = await client.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userMessage },
+    ],
     temperature: 0.6,
+    max_tokens: 200,
   });
 
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 500 });
-  }
-
-  return NextResponse.json(result.data);
+  const text = response.choices[0].message.content?.trim() ?? "";
+  return NextResponse.json({ text });
 }

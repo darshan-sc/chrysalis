@@ -15,7 +15,6 @@ export default function LoopsPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [interventions, setInterventions] = useState<Record<string, Intervention[]>>({});
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => { loadLoops(); }, []);
 
@@ -47,17 +46,6 @@ export default function LoopsPage() {
   async function archiveLoop(id: string) {
     await db.loops.update(id, { archived: true });
     setLoops((prev) => prev.filter((l) => l.id !== id));
-  }
-
-  async function shareLoop(loop: Loop) {
-    const shareUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/loops/${loop.id}?name=${encodeURIComponent(loop.name)}&rate=${loop.metrics?.interruptionRate ?? 0}&freq=${loop.frequency}`;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopiedId(loop.id);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch (err) {
-      console.error("Failed to copy link:", err);
-    }
   }
 
   const maxFreq = loops.length > 0 ? Math.max(...loops.map((l) => l.frequency)) : 1;
@@ -334,48 +322,21 @@ export default function LoopsPage() {
                       );
                     })()}
 
-                    <div style={{ display: "flex", gap: "16px" }}>
-                      <button
-                        onClick={() => shareLoop(loop)}
-                        style={{
-                          color: copiedId === loop.id ? "var(--green)" : "var(--accent)",
-                          fontSize: "0.62rem",
-                          letterSpacing: "0.08em",
-                          background: "none",
-                          border: "none",
-                          transition: "color 0.15s",
-                          cursor: "pointer",
-                        }}
-                        onMouseEnter={(e) => {
-                          if (copiedId !== loop.id) {
-                            e.currentTarget.style.color = "var(--accent)";
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          if (copiedId !== loop.id) {
-                            e.currentTarget.style.color = "var(--accent)";
-                          }
-                        }}
-                      >
-                        {copiedId === loop.id ? "link copied" : "share"}
-                      </button>
-                      <button
-                        onClick={() => archiveLoop(loop.id)}
-                        style={{
-                          color: "var(--text-4)",
-                          fontSize: "0.62rem",
-                          letterSpacing: "0.08em",
-                          background: "none",
-                          border: "none",
-                          transition: "color 0.15s",
-                          cursor: "pointer",
-                        }}
-                        onMouseEnter={(e) => ((e.currentTarget.style.color = "var(--text-3)"))}
-                        onMouseLeave={(e) => ((e.currentTarget.style.color = "var(--text-4)"))}
-                      >
-                        archive
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => archiveLoop(loop.id)}
+                      style={{
+                        color: "var(--text-4)",
+                        fontSize: "0.62rem",
+                        letterSpacing: "0.08em",
+                        background: "none",
+                        border: "none",
+                        transition: "color 0.15s",
+                      }}
+                      onMouseEnter={(e) => ((e.currentTarget.style.color = "var(--text-3)"))}
+                      onMouseLeave={(e) => ((e.currentTarget.style.color = "var(--text-4)"))}
+                    >
+                      archive
+                    </button>
                   </div>
                 )}
               </div>

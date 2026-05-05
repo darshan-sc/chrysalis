@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateStructured } from "@/lib/ai";
+import OpenAI from "openai";
 import { ratelimit } from "@/lib/ratelimit";
 
 const SYSTEM_PROMPT = `You are a behavioral pattern extraction system. Given a raw user input describing something that just happened, extract the following fields with confidence scores (0.0–1.0):
@@ -28,67 +28,7 @@ Respond ONLY with valid JSON matching this shape:
   "loop_type": string
 }`;
 
-type ExtractResult = {
-  trigger: { value: string; confidence: number } | null;
-  thought: { value: string; confidence: number } | null;
-  emotion: { value: string; confidence: number } | null;
-  behavior: { value: string; confidence: number } | null;
-  reward_type: { value: string; confidence: number } | null;
-  loop_type: string;
-};
-
-const extractSchema = {
-  type: "object",
-  properties: {
-    trigger: {
-      type: "object",
-      nullable: true,
-      properties: {
-        value: { type: "string" },
-        confidence: { type: "number" },
-      },
-      required: ["value", "confidence"],
-    },
-    thought: {
-      type: "object",
-      nullable: true,
-      properties: {
-        value: { type: "string" },
-        confidence: { type: "number" },
-      },
-      required: ["value", "confidence"],
-    },
-    emotion: {
-      type: "object",
-      nullable: true,
-      properties: {
-        value: { type: "string" },
-        confidence: { type: "number" },
-      },
-      required: ["value", "confidence"],
-    },
-    behavior: {
-      type: "object",
-      nullable: true,
-      properties: {
-        value: { type: "string" },
-        confidence: { type: "number" },
-      },
-      required: ["value", "confidence"],
-    },
-    reward_type: {
-      type: "object",
-      nullable: true,
-      properties: {
-        value: { type: "string" },
-        confidence: { type: "number" },
-      },
-      required: ["value", "confidence"],
-    },
-    loop_type: { type: "string" },
-  },
-  required: ["loop_type"],
-};
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? "anonymous";
@@ -101,16 +41,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "text required" }, { status: 400 });
   }
 
-  const result = await generateStructured<ExtractResult>({
-    systemPrompt: SYSTEM_PROMPT,
-    userPrompt: text,
-    responseSchema: extractSchema,
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === "your_openai_api_key_here") {
+    return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
+  }
+
+  const response = await client.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: text },
+    ],
+    response_format: { type: "json_object" },
     temperature: 0.2,
   });
 
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 500 });
-  }
+  const raw = response.choices[0].message.content ?? "{}";
+  const parsed = JSON.parse(raw);
 
-  return NextResponse.json(result.data);
+  return NextResponse.json(parsed);
 }

@@ -25,7 +25,6 @@ export interface StructuredEvent {
   rewardType: { value: string; confidence: number } | null;
   embedding: number[];
   confirmed: boolean;
-  modelVersion: string;
   loopType?: string;
 }
 
@@ -110,25 +109,12 @@ class ChrysalisDB extends Dexie {
       interventions: "id, userId, loopId, createdAt",
       journalEntries: "++id, userId, createdAt, entryType",
     });
-    this.version(2).stores({
-      rawEvents: "id, userId, timestamp",
-      structuredEvents: "id, rawEventId, userId, extractedAt, modelVersion",
-      loops: "id, userId, updatedAt",
-      reinforcementEvents: "id, userId, loopId, timestamp",
-      interventions: "id, userId, loopId, createdAt",
-      journalEntries: "++id, userId, createdAt, entryType",
-    }).upgrade(tx => {
-      return tx.table("structuredEvents").toCollection().modify(ev => {
-        if (!ev.modelVersion) ev.modelVersion = "openai-v1";
-      });
-    });
   }
 }
 
 export const db = new ChrysalisDB();
 
 export const USER_ID = "local-user";
-export const CURRENT_MODEL_VERSION = "gemini-v1";
 
 function getTimeOfDay(): "morning" | "afternoon" | "evening" | "night" {
   const h = new Date().getHours();
@@ -155,9 +141,9 @@ export async function saveRawEvent(
 }
 
 export async function saveStructuredEvent(
-  e: Omit<StructuredEvent, "id" | "modelVersion"> & Partial<Pick<StructuredEvent, "modelVersion">>
+  e: Omit<StructuredEvent, "id">
 ): Promise<StructuredEvent> {
-  const event = { ...e, id: crypto.randomUUID(), modelVersion: e.modelVersion ?? CURRENT_MODEL_VERSION };
+  const event = { ...e, id: crypto.randomUUID() };
   await db.structuredEvents.add(event);
   return event;
 }

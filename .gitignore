@@ -52,7 +52,3 @@ memory/
 session.md
 skills-lock.json
 .agents/
-
-# Local AI surface self-test (not committed)
-lib/ai.selftest.ts
-.env.local
