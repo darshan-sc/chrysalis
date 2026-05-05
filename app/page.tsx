@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import InputScreen from "@/components/InputScreen";
 import ConfirmationScreen from "@/components/ConfirmationScreen";
 import InterventionScreen from "@/components/InterventionScreen";
 import CheckInScreen from "@/components/CheckInScreen";
+import BackupNudge from "@/components/BackupNudge";
 import Nav from "@/components/Nav";
 import { db, USER_ID, type RawEvent, type StructuredEvent, type Loop, type Intervention } from "@/lib/db";
 import { runLoopDetection, findMatchingLoop } from "@/lib/loops";
@@ -65,33 +67,54 @@ async function prefetchIntervention(rawEvent: RawEvent, extracted: Partial<Struc
 }
 
 export default function Home() {
+  const router = useRouter();
   const [stage, setStage] = useState<Stage>({ type: "input" });
+  const [mode, setMode] = useState<"loading" | "landing" | "app">("loading");
+  const [hasData, setHasData] = useState(false);
   const interventionPromiseRef = useRef<Promise<PrefetchResult>>(Promise.resolve(null));
 
   useEffect(() => {
-    async function checkIn() {
-      const interventions = await db.interventions.toArray();
-      const needsCheckIn = interventions.find(i => i.checkInAt && i.checkInAt <= Date.now() && !i.checkInShown);
-      if (needsCheckIn) {
-        setStage({ type: "checkin", intervention: needsCheckIn });
+    async function initalize() {
+      const onboarded = localStorage.getItem("chrysalis.onboarded") === "true";
+      const eventCount = await db.rawEvents.count();
+      setHasData(eventCount > 0);
+
+      if (!onboarded && eventCount === 0) {
+        setMode("landing");
+      } else {
+        setMode("app");
+        // Check for pending check-ins
+        const interventions = await db.interventions.toArray();
+        const needsCheckIn = interventions.find(i => i.checkInAt && i.checkInAt <= Date.now() && !i.checkInShown);
+        if (needsCheckIn) {
+          setStage({ type: "checkin", intervention: needsCheckIn });
+        }
       }
     }
-    checkIn();
+    initalize();
   }, []);
+
+  function setStageWithTransition(newStage: Stage) {
+    if (typeof document !== "undefined" && "startViewTransition" in document) {
+      (document as any).startViewTransition(() => setStage(newStage));
+    } else {
+      setStage(newStage);
+    }
+  }
 
   function handleExtracted(rawEvent: RawEvent, extracted: Partial<StructuredEvent>) {
     interventionPromiseRef.current = prefetchIntervention(rawEvent, extracted);
-    setStage({ type: "confirming", rawEvent, extracted });
+    setStageWithTransition({ type: "confirming", rawEvent, extracted });
   }
 
   function handleIntervention(intervention: Intervention, loop: Loop, skippable = false) {
-    setStage({ type: "grounding", intervention, loop, skippable });
+    setStageWithTransition({ type: "grounding", intervention, loop, skippable });
   }
 
   function handleGroundingDone(intervention: Intervention, loop: Loop) {
-    setStage({ type: "blank" });
+    setStageWithTransition({ type: "blank" });
     setTimeout(() => {
-      setStage({ type: "intervening", intervention, loop });
+      setStageWithTransition({ type: "intervening", intervention, loop });
     }, 200);
   }
 
@@ -106,15 +129,24 @@ export default function Home() {
     }
 
     if (loop && !loop.valuesAnchorAsked && loop.frequency >= 3 && message === "new groove.") {
-      setStage({ type: "values_anchor", loop, message: finalMessage });
+      setStageWithTransition({ type: "values_anchor", loop, message: finalMessage });
     } else {
-      setStage({ type: "done", message: finalMessage });
-      setTimeout(() => setStage({ type: "input" }), 2000);
+      setStageWithTransition({ type: "done", message: finalMessage });
+      setTimeout(() => setStageWithTransition({ type: "input" }), 2000);
     }
+  }
+
+  if (mode === "loading") {
+    return <div className="flex flex-col min-h-dvh" style={{ background: "var(--bg)" }} />;
+  }
+
+  if (mode === "landing") {
+    return <Landing onStart={() => router.push("/welcome")} />;
   }
 
   return (
     <div className="flex flex-col min-h-dvh" style={{ background: "var(--bg)" }}>
+      <BackupNudge />
       <Nav />
       <main className="flex-1 flex flex-col items-center justify-center px-4 pb-20 overflow-hidden">
         <StageTransition stageKey={stage.type}>
@@ -122,7 +154,7 @@ export default function Home() {
             <InputScreen onExtracted={handleExtracted} />
           )}
           {stage.type === "checkin" && (
-            <CheckInScreen intervention={stage.intervention} onDone={() => setStage({ type: "input" })} />
+            <CheckInScreen intervention={stage.intervention} onDone={() => setStageWithTransition({ type: "input" })} />
           )}
           {stage.type === "confirming" && (
             <ConfirmationScreen
@@ -165,6 +197,158 @@ export default function Home() {
           )}
         </StageTransition>
       </main>
+    </div>
+  );
+}
+
+function Landing({ onStart }: { onStart: () => void }) {
+  const isReducedMotion =
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
+
+  return (
+    <div className="flex flex-col min-h-dvh items-center justify-center px-6 pb-20" style={{ background: "var(--bg)" }}>
+      {/* Main hero section */}
+      <div className="w-full max-w-md text-center mb-24">
+        {/* ∞ SVG */}
+        <div className="mb-12 flex justify-center">
+          <svg width="140" height="70" viewBox="0 0 140 70" fill="none" style={{ opacity: 0.6 }} role="img" aria-label="chrysalis listening">
+            <path
+              d="M 35 35 C 35 15, 70 15, 70 35 C 70 55, 105 55, 105 35 C 105 15, 70 15, 70 35 C 70 55, 35 55, 35 35 Z"
+              stroke="var(--accent)"
+              strokeWidth="1.5"
+              strokeDasharray="80 160"
+              style={{
+                animation: isReducedMotion ? "none" : "infinity-trace 3s linear infinite",
+              }}
+            />
+          </svg>
+        </div>
+
+        {/* Headline */}
+        <p
+          className="mb-6"
+          style={{
+            fontFamily: "Lora, serif",
+            fontStyle: "italic",
+            fontSize: "1.4rem",
+            color: "var(--text-1)",
+            lineHeight: 1.6,
+            whiteSpace: "pre-wrap",
+          }}
+        >
+          chrysalis is listening.
+        </p>
+
+        {/* Subheading */}
+        <p
+          className="mb-12"
+          style={{
+            fontFamily: "IBM Plex Mono, monospace",
+            fontSize: "0.9rem",
+            color: "var(--text-3)",
+            lineHeight: 1.5,
+            maxWidth: "32ch",
+            margin: "0 auto 48px",
+          }}
+        >
+          notice the pattern. interrupt the loop.
+        </p>
+
+        {/* CTA Button */}
+        <button
+          onClick={onStart}
+          className="btn-primary py-2.5 px-8 mb-16"
+          aria-label="begin onboarding and start noticing patterns"
+        >
+          start noticing →
+        </button>
+      </div>
+
+      {/* Research cards section */}
+      <div className="w-full max-w-2xl">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 px-2">
+          {/* Card 1 */}
+          <div className="glass-panel p-6" style={{ padding: "20px" }}>
+            <p
+              className="text-[0.75rem] uppercase tracking-widest mb-3"
+              style={{ color: "var(--text-3)", letterSpacing: "0.12em" }}
+            >
+              ACT defusion
+            </p>
+            <p
+              className="text-[0.7rem] mb-2"
+              style={{ color: "var(--text-4)", fontFamily: "IBM Plex Mono, monospace" }}
+            >
+              Hayes, 2012
+            </p>
+            <p
+              className="text-[0.8rem] leading-relaxed"
+              style={{ color: "var(--text-3)" }}
+            >
+              name the thought, don't argue with it
+            </p>
+          </div>
+
+          {/* Card 2 */}
+          <div className="glass-panel p-6" style={{ padding: "20px" }}>
+            <p
+              className="text-[0.75rem] uppercase tracking-widest mb-3"
+              style={{ color: "var(--text-3)", letterSpacing: "0.12em" }}
+            >
+              self-distancing
+            </p>
+            <p
+              className="text-[0.7rem] mb-2"
+              style={{ color: "var(--text-4)", fontFamily: "IBM Plex Mono, monospace" }}
+            >
+              Kross, 2014
+            </p>
+            <p
+              className="text-[0.8rem] leading-relaxed"
+              style={{ color: "var(--text-3)" }}
+            >
+              observe the pattern from outside
+            </p>
+          </div>
+
+          {/* Card 3 */}
+          <div className="glass-panel p-6" style={{ padding: "20px" }}>
+            <p
+              className="text-[0.75rem] uppercase tracking-widest mb-3"
+              style={{ color: "var(--text-3)", letterSpacing: "0.12em" }}
+            >
+              affect labeling
+            </p>
+            <p
+              className="text-[0.7rem] mb-2"
+              style={{ color: "var(--text-4)", fontFamily: "IBM Plex Mono, monospace" }}
+            >
+              Lieberman, 2007
+            </p>
+            <p
+              className="text-[0.8rem] leading-relaxed"
+              style={{ color: "var(--text-3)" }}
+            >
+              naming an emotion reduces its grip
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="mt-20 text-center">
+        <p
+          className="text-[0.7rem]"
+          style={{ color: "var(--text-4)" }}
+        >
+          your thoughts never leave this device. —{" "}
+          <a href="/privacy" style={{ color: "var(--accent)", textDecoration: "underline" }}>
+            /privacy
+          </a>
+        </p>
+      </div>
     </div>
   );
 }
